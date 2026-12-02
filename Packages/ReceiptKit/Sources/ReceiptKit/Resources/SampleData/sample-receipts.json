@@ -1,0 +1,59 @@
+[
+  {
+    "id": "8C1E2A3B-0001-4F00-9A00-000000000001",
+    "merchant": "Fresh Valley Market",
+    "date": "2026-11-14T17:42:00-08:00",
+    "subtotalCents": 2871,
+    "taxCents": 84,
+    "tipCents": 0,
+    "totalCents": 2955,
+    "category": "groceries",
+    "rawText": "FRESH VALLEY MARKET\n1234 Main St, Vancouver BC\nTel 604-555-0142\n11/14/2026 17:42\nBANANAS 1.47\n2% MILK 4L 6.49\nWW BREAD 3.99\n2 @ 1.99\nAVOCADO 3.98\nEGGS FREE RANGE 12 5.79\nSPARKLING WTR 12PK 6.99 GP\nSUBTOTAL 28.71\nGST 5% 0.35\nPST 7% 0.49\nTOTAL 29.55\nVISA ************4421\nTHANK YOU FOR SHOPPING",
+    "extractionMethod": "basic",
+    "createdAt": "2026-11-14T17:50:00-08:00",
+    "lineItems": [
+      { "id": "8C1E2A3B-0001-4F00-9B00-000000000001", "name": "Bananas", "quantity": 1, "unitPriceCents": 147, "totalCents": 147, "sortIndex": 0 },
+      { "id": "8C1E2A3B-0001-4F00-9B00-000000000002", "name": "2% Milk 4L", "quantity": 1, "unitPriceCents": 649, "totalCents": 649, "sortIndex": 1 },
+      { "id": "8C1E2A3B-0001-4F00-9B00-000000000003", "name": "Whole Wheat Bread", "quantity": 1, "unitPriceCents": 399, "totalCents": 399, "sortIndex": 2 },
+      { "id": "8C1E2A3B-0001-4F00-9B00-000000000004", "name": "Avocado", "quantity": 2, "unitPriceCents": 199, "totalCents": 398, "sortIndex": 3 },
+      { "id": "8C1E2A3B-0001-4F00-9B00-000000000005", "name": "Free Range Eggs 12", "quantity": 1, "unitPriceCents": 579, "totalCents": 579, "sortIndex": 4 },
+      { "id": "8C1E2A3B-0001-4F00-9B00-000000000006", "name": "Sparkling Water 12pk", "quantity": 1, "unitPriceCents": 699, "totalCents": 699, "sortIndex": 5 }
+    ]
+  },
+  {
+    "id": "8C1E2A3B-0002-4F00-9A00-000000000002",
+    "merchant": "Harbourview Bistro",
+    "date": "2026-11-21T19:30:00-08:00",
+    "subtotalCents": 5250,
+    "taxCents": 262,
+    "tipCents": 945,
+    "totalCents": 6457,
+    "category": "dining",
+    "rawText": "HARBOURVIEW BISTRO\n88 Waterfront Rd, Vancouver BC\nServer: Jamie  Table 12\n2026-11-21 7:30 PM\nCLASSIC BURGER 18.50\nFISH TACOS 16.00\nTRUFFLE FRIES 9.00\n2 LEMONADE @ 4.50 9.00\nSUBTOTAL 52.50\nGST 5% 2.62\nTIP 9.45\nTOTAL 64.57\nMASTERCARD ****8810\nThanks for dining with us!",
+    "extractionMethod": "ai",
+    "createdAt": "2026-11-21T21:05:00-08:00",
+    "lineItems": [
+      { "id": "8C1E2A3B-0002-4F00-9B00-000000000001", "name": "Classic Burger", "quantity": 1, "unitPriceCents": 1850, "totalCents": 1850, "sortIndex": 0 },
+      { "id": "8C1E2A3B-0002-4F00-9B00-000000000002", "name": "Fish Tacos", "quantity": 1, "unitPriceCents": 1600, "totalCents": 1600, "sortIndex": 1 },
+      { "id": "8C1E2A3B-0002-4F00-9B00-000000000003", "name": "Truffle Fries", "quantity": 1, "unitPriceCents": 900, "totalCents": 900, "sortIndex": 2 },
+      { "id": "8C1E2A3B-0002-4F00-9B00-000000000004", "name": "Lemonade", "quantity": 2, "unitPriceCents": 450, "totalCents": 900, "sortIndex": 3 }
+    ]
+  },
+  {
+    "id": "8C1E2A3B-0003-4F00-9A00-000000000003",
+    "merchant": "Northshore Coffee Co.",
+    "date": "2026-11-28T08:15:00-08:00",
+    "subtotalCents": 970,
+    "taxCents": 48,
+    "tipCents": 100,
+    "totalCents": 1118,
+    "category": "dining",
+    "rawText": "NORTHSHORE COFFEE CO.\n15 Lonsdale Ave, North Vancouver\nNov 28, 2026 08:15\nOAT LATTE 16OZ 5.75\nBLUEBERRY MUFFIN 3.95\nSUBTOTAL 9.70\nGST 0.48\nTIP 1.00\nTOTAL 11.18\nDEBIT\nHave a great day!",
+    "extractionMethod": "ai",
+    "createdAt": "2026-11-28T08:16:00-08:00",
+    "lineItems": [
+      { "id": "8C1E2A3B-0003-4F00-9B00-000000000001", "name": "Oat Latte 16oz", "quantity": 1, "unitPriceCents": 575, "totalCents": 575, "sortIndex": 0 },
+      { "id": "8C1E2A3B-0003-4F00-9B00-000000000002", "name": "Blueberry Muffin", "quantity": 1, "unitPriceCents": 395, "totalCents": 395, "sortIndex": 1 }
+    ]
+  }
+]
