@@ -49,6 +49,20 @@ final class ViewSmokeTests: XCTestCase {
         }.padding(), height: 300)
     }
 
+    @MainActor
+    func testDashboardAndBudgetsBuild() throws {
+        let library = ReceiptLibrary.demo()
+        try render("dashboard", DashboardView().environment(library), height: 2400)
+        try render("budgets", BudgetsView().environment(library))
+        try render("receipts-list", ReceiptsListView().environment(library))
+        try render("receipt-detail", ReceiptDetailView(receiptID: try XCTUnwrap(SampleData.restaurant).id).environment(library))
+        try render("budget-rows", VStack(spacing: 20) {
+            ForEach(SpendingStats().budgetUsage(library.budgets, receipts: library.receipts, month: Date())) {
+                BudgetUsageRow(usage: $0)
+            }
+        }.padding(), height: 400)
+    }
+
     func testMoneyFieldDisplayFormat() {
         XCTAssertEqual(Money.cents(from: MoneyField.display(1234)), 1234)
         XCTAssertEqual(Money.cents(from: MoneyField.display(0)), 0)
