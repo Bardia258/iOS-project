@@ -7,6 +7,7 @@ public struct ReceiptReviewView: View {
     private let result: ReceiptExtractionResult
     private let title: String
     private let aiAvailability: AIAvailability?
+    private let showsExtractionBanner: Bool
     private let onSave: (ReceiptRecord) -> Void
     private let onCancel: () -> Void
 
@@ -19,11 +20,13 @@ public struct ReceiptReviewView: View {
     public init(result: ReceiptExtractionResult,
                 title: String = "Review Receipt",
                 aiAvailability: AIAvailability? = nil,
+                showsExtractionBanner: Bool = true,
                 onSave: @escaping (ReceiptRecord) -> Void,
                 onCancel: @escaping () -> Void) {
         self.result = result
         self.title = title
         self.aiAvailability = aiAvailability
+        self.showsExtractionBanner = showsExtractionBanner
         self.onSave = onSave
         self.onCancel = onCancel
         _draft = State(initialValue: result.draft)
@@ -96,8 +99,10 @@ public struct ReceiptReviewView: View {
         }
     }
 
+    /// How the receipt was read. Hidden when editing an already-saved receipt.
     private var methodBannerView: BannerView? {
-        switch result.method {
+        guard showsExtractionBanner else { return nil }
+        return switch result.method {
         case .ai:
             BannerView(kind: .info, title: "Extracted by on-device AI",
                        message: "Check the details before saving. AI can make mistakes.",
