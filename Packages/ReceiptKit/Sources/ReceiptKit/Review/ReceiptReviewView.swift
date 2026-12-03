@@ -8,12 +8,14 @@ public struct ReceiptReviewView: View {
     private let title: String
     private let aiAvailability: AIAvailability?
     private let showsExtractionBanner: Bool
-    private let onSave: (ReceiptRecord) -> Void
+    private let persist: @MainActor (ReceiptRecord) async throws -> Void
     private let onCancel: () -> Void
 
     @State private var draft: ReceiptDraft
     @State private var isShowingExplanation = false
     @State private var isConfirmingDiscard = false
+    @State private var isSaving = false
+    @State private var saveError: String?
 
     private let validator = ReceiptValidator()
 
@@ -21,13 +23,23 @@ public struct ReceiptReviewView: View {
                 title: String = "Review Receipt",
                 aiAvailability: AIAvailability? = nil,
                 showsExtractionBanner: Bool = true,
-                onSave: @escaping (ReceiptRecord) -> Void,
+                onSave: @escaping @MainActor (ReceiptRecord) -> Void,
                 onCancel: @escaping () -> Void) {
+        self.init(result: result, title: title, aiAvailability: aiAvailability,
+                  showsExtractionBanner: showsExtractionBanner, persist: { onSave($0) }, onCancel: onCancel)
+    }
+
+    init(result: ReceiptExtractionResult,
+         title: String = "Review Receipt",
+         aiAvailability: AIAvailability? = nil,
+         showsExtractionBanner: Bool = true,
+         persist: @escaping @MainActor (ReceiptRecord) async throws -> Void,
+         onCancel: @escaping () -> Void) {
         self.result = result
         self.title = title
         self.aiAvailability = aiAvailability
         self.showsExtractionBanner = showsExtractionBanner
-        self.onSave = onSave
+        self.persist = persist
         self.onCancel = onCancel
         _draft = State(initialValue: result.draft)
     }
@@ -46,7 +58,10 @@ public struct ReceiptReviewView: View {
             itemsSection
             totalsSection
             rawTextSection
+            if isSaving { ProgressView("Saving receipt…") }
         }
+        .disabled(isSaving)
+        .interactiveDismissDisabled(isSaving)
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -54,10 +69,11 @@ public struct ReceiptReviewView: View {
                 Button("Cancel") {
                     if draft == result.draft { onCancel() } else { isConfirmingDiscard = true }
                 }
+                .disabled(isSaving)
             }
             ToolbarItem(placement: .confirmationAction) {
-                Button("Save") { onSave(draft.makeRecord()) }
-                    .disabled(merchantIsEmpty)
+                Button("Save", action: save)
+                    .disabled(merchantIsEmpty || isSaving)
             }
             ToolbarItem(placement: .primaryAction) {
                 Button {
@@ -65,11 +81,20 @@ public struct ReceiptReviewView: View {
                 } label: {
                     Label("How this AI feature works", systemImage: "info.circle")
                 }
+                .disabled(isSaving)
             }
         }
         .confirmationDialog("Discard your changes?", isPresented: $isConfirmingDiscard, titleVisibility: .visible) {
             Button("Discard Changes", role: .destructive, action: onCancel)
             Button("Keep Editing", role: .cancel) {}
+        }
+        .alert("Couldn’t Save Receipt", isPresented: Binding(
+            get: { saveError != nil },
+            set: { if !$0 { saveError = nil } }
+        )) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(saveError ?? "")
         }
         .sheet(isPresented: $isShowingExplanation) {
             NavigationStack {
@@ -80,6 +105,17 @@ public struct ReceiptReviewView: View {
                         }
                     }
             }
+        }
+    }
+
+    private func save() {
+        guard !isSaving else { return }
+        isSaving = true
+        let record = draft.makeRecord()
+        Task {
+            defer { isSaving = false }
+            do { try await persist(record) }
+            catch { saveError = error.localizedDescription }
         }
     }
 

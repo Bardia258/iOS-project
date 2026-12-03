@@ -9,7 +9,7 @@ import SwiftUI
 @MainActor
 public struct ScanFlowView: View {
     private let initialSource: ScanSource?
-    private let onSave: (ReceiptRecord) -> Void
+    private let persist: @MainActor (ReceiptRecord) async throws -> Void
 
     @State private var model: ScanFlowModel
     @State private var photoItem: PhotosPickerItem?
@@ -23,9 +23,15 @@ public struct ScanFlowView: View {
     ///   - onSave: called with the reviewed receipt; the sheet then dismisses itself.
     public init(source: ScanSource? = nil,
                 model: ScanFlowModel? = nil,
-                onSave: @escaping (ReceiptRecord) -> Void) {
+                onSave: @escaping @MainActor (ReceiptRecord) -> Void) {
+        self.init(source: source, model: model, persist: { onSave($0) })
+    }
+
+    init(source: ScanSource? = nil,
+         model: ScanFlowModel? = nil,
+         persist: @escaping @MainActor (ReceiptRecord) async throws -> Void) {
         self.initialSource = source
-        self.onSave = onSave
+        self.persist = persist
         _model = State(wrappedValue: model ?? ScanFlowModel())
     }
 
@@ -118,8 +124,8 @@ public struct ScanFlowView: View {
         ReceiptReviewView(
             result: result,
             aiAvailability: model.aiAvailability,
-            onSave: { record in
-                onSave(record)
+            persist: { record in
+                try await persist(record)
                 dismiss()
             },
             onCancel: {

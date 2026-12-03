@@ -47,13 +47,12 @@ public struct ReceiptsListView: View {
             ToolbarItem(placement: .primaryAction) { AddReceiptMenu { scanRequest = ScanRequest(source: $0) } }
         }
         .sheet(item: $scanRequest) { request in
-            ScanFlowView(source: request.source) { record in
-                Task { await library.add(record) }
-            }
+            ScanFlowView(source: request.source, persist: { try await library.persistReviewed($0) })
         }
         .task {
             if !library.isLoaded { await library.load() }
         }
+        .refreshable { await library.load() }
         .libraryErrorAlert(library)
     }
 

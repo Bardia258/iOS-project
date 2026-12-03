@@ -48,14 +48,10 @@ public struct AIExplanationView: View {
                     }
                 }
 
-                // ┌──────────────────────────────────────────────────────────┐
-                // │ PARTNER SECTION: describe how the AI bill splitter works │
-                // │ (natural-language assignment, e.g. "I had the burger").   │
-                // │ Replace the placeholder text below.                       │
-                // └──────────────────────────────────────────────────────────┘
                 section("Splitting the bill") {
-                    Text("Coming soon: how the AI bill splitter assigns items to people from a plain-language description.")
-                        .foregroundStyle(.secondary)
+                    Text("Describe who ordered what. Foundation Models reads your instructions on the device and suggests matches using the people and items you entered.")
+                    Text("Similar item names, unclear quantities and words like “we” can lead to missed or incorrect matches. Check each suggestion. You can assign or share items yourself, including when AI is unavailable.")
+                    Text("Swift uses exact cents to divide item costs, tax and tip and distribute leftover cents. Receipts, budgets and saved splits are stored locally with Core Data. Split preferences are stored in UserDefaults.")
                 }
             }
             .padding()
