@@ -114,15 +114,19 @@ public struct ScanFlowView: View {
         if case .review = model.step { true } else { false }
     }
 
-    @ViewBuilder
     private func reviewScreen(_ result: ReceiptExtractionResult) -> some View {
-        ReviewStepPlaceholder(result: result) {
-            onSave(result.draft.makeRecord())
-            dismiss()
-        } onCancel: {
-            model.cancel()
-            dismiss()
-        }
+        ReceiptReviewView(
+            result: result,
+            aiAvailability: model.aiAvailability,
+            onSave: { record in
+                onSave(record)
+                dismiss()
+            },
+            onCancel: {
+                model.cancel()
+                dismiss()
+            }
+        )
     }
 
     private func begin(_ source: ScanSource?) async {
@@ -158,27 +162,6 @@ private struct SourcePicker: View {
                     Text("The document scanner isn't available on this device. Choose a photo of a receipt instead.")
                 }
             }
-        }
-    }
-}
-
-/// Temporary review step until the full review screen exists (Phase 5).
-@MainActor
-private struct ReviewStepPlaceholder: View {
-    let result: ReceiptExtractionResult
-    let onSave: () -> Void
-    let onCancel: () -> Void
-
-    var body: some View {
-        List {
-            LabeledContent("Merchant", value: result.draft.merchant)
-            LabeledContent("Total", value: Money.format(cents: result.draft.totalCents))
-            LabeledContent("Items", value: "\(result.draft.lineItems.count)")
-        }
-        .navigationTitle("Review")
-        .toolbar {
-            ToolbarItem(placement: .cancellationAction) { Button("Cancel", action: onCancel) }
-            ToolbarItem(placement: .confirmationAction) { Button("Save", action: onSave) }
         }
     }
 }
