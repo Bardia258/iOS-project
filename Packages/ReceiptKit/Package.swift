@@ -20,7 +20,9 @@ let package = Package(
         ),
         .testTarget(
             name: "ReceiptKitTests",
-            dependencies: ["ReceiptKit"]
+            dependencies: ["ReceiptKit"],
+            // Sample receipt images for the Vision OCR integration tests.
+            resources: [.process("Resources")]
         ),
     ]
 )
