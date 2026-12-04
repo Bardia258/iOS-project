@@ -14,3 +14,6 @@ build/
 .swiftpm/configuration/registries.json
 .swiftpm/xcode/package.xcworkspace/contents.xcworkspacedata
 Package.resolved.bak
+
+# Xcode workspace files created when opening a package
+.swiftpm/
