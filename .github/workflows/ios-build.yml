@@ -31,3 +31,32 @@ jobs:
             -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO \
             build
+
+      - name: Test ReceiptKit on an iPhone simulator
+        id: receipt-tests
+        working-directory: Packages/ReceiptKit
+        run: |
+          sdk_version=$(xcrun --sdk iphonesimulator --show-sdk-version)
+          device=$(xcrun simctl list devices available -j | jq -er --arg sdk "$sdk_version" '
+            ($sdk | split(".") | map(tonumber) | .[:2]) as $sdkVersion
+            | .devices | to_entries
+            | map(select(.key | contains(".iOS-"))
+                | .version = (.key | split(".iOS-")[1] | split("-") | map(tonumber)))
+            | map(select(.version[0] >= 26 and (.version[:2] <= $sdkVersion)))
+            | sort_by(.version) | reverse
+            | [.[].value[] | select(.name | startswith("iPhone"))][0].udid
+          ')
+          xcodebuild \
+            -scheme ReceiptKit-Package \
+            -destination "platform=iOS Simulator,id=$device" \
+            -parallel-testing-enabled NO \
+            -resultBundlePath "$RUNNER_TEMP/ReceiptKit.xcresult" \
+            test
+
+      - name: Upload XCTest results
+        if: ${{ !cancelled() && steps.receipt-tests.outcome != 'skipped' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: ReceiptKit-test-results
+          path: ${{ runner.temp }}/ReceiptKit.xcresult
+          retention-days: 7

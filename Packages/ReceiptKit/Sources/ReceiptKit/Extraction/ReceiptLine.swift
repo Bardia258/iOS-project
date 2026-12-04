@@ -61,6 +61,9 @@ enum ReceiptLine {
         case taxTotal
         case tip
         case total
+        case amountDue
+        /// A balance can describe the amount left after payment.
+        case balance
         /// Card, cash, change lines: they repeat the total, so they are ignored.
         case payment
         /// "TOTAL SAVINGS", "YOU SAVED": informational, ignored.
@@ -95,9 +98,9 @@ enum ReceiptLine {
         }
         if tipWords.contains(first) { return .tip }
         if paymentWords.contains(first) { return .payment }
-        if isShort && (words.contains("TOTAL") || joined.contains(" AMOUNT DUE ") || first == "BALANCE") {
-            return .total
-        }
+        if isShort && (first == "BALANCE" || joined.contains(" BALANCE DUE ")) { return .balance }
+        if isShort && (joined.contains(" AMOUNT DUE ") || joined.contains(" TOTAL DUE ")) { return .amountDue }
+        if isShort && words.contains("TOTAL") { return .total }
         return .other
     }
 }

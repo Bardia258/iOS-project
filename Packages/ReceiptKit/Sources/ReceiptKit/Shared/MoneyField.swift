@@ -4,44 +4,41 @@ import SwiftUI
 ///
 /// The user types freely ("12.5", "$12.50", "12,50"); valid input updates
 /// the cents immediately, invalid input shows a message (text and icon, not
-/// colour alone) and leaves the last valid value in place. When the field
-/// loses focus the text is reformatted ("12.5" -> "12.50").
+/// colour alone). Invalid text is kept in the parent so it can block saving
+/// even if the field scrolls away or loses focus.
 @MainActor
 struct MoneyField: View {
     let title: String
     @Binding var cents: Int64
+    @Binding var invalidText: String?
 
     @State private var text = ""
-    @State private var isInvalid = false
     @FocusState private var isFocused: Bool
 
-    init(_ title: String, cents: Binding<Int64>) {
+    init(_ title: String, cents: Binding<Int64>, invalidText: Binding<String?>) {
         self.title = title
         self._cents = cents
+        self._invalidText = invalidText
     }
 
     var body: some View {
         VStack(alignment: .trailing, spacing: 2) {
-            TextField("0.00", text: $text)
+            TextField("0.00", text: Binding(get: { text }, set: { updateText($0) }))
                 .keyboardType(.decimalPad)
                 .multilineTextAlignment(.trailing)
                 .focused($isFocused)
                 .accessibilityLabel(title)
-                .accessibilityValue(isInvalid ? "Not a valid amount" : Money.format(cents: cents))
-                .onAppear { text = Self.display(cents) }
-                .onChange(of: text) { _, newText in parse(newText) }
+                .accessibilityValue(invalidText != nil ? "Not a valid amount" : Money.format(cents: cents))
+                .onAppear { text = invalidText ?? Self.display(cents) }
                 .onChange(of: isFocused) { _, focused in
-                    if !focused {
-                        text = Self.display(cents)
-                        isInvalid = false
-                    }
+                    if !focused && invalidText == nil { text = Self.display(cents) }
                 }
                 .onChange(of: cents) { _, newCents in
                     // Updated from outside (e.g. "Use items total"): show it.
-                    if !isFocused { text = Self.display(newCents) }
+                    if !isFocused && invalidText == nil { text = Self.display(newCents) }
                 }
 
-            if isInvalid {
+            if invalidText != nil {
                 Label("Not a valid amount", systemImage: "exclamationmark.circle")
                     .font(.caption)
                     .foregroundStyle(.red)
@@ -49,15 +46,16 @@ struct MoneyField: View {
         }
     }
 
-    private func parse(_ newText: String) {
+    private func updateText(_ newText: String) {
+        text = newText
         if newText.trimmingCharacters(in: .whitespaces).isEmpty {
             cents = 0
-            isInvalid = false
+            invalidText = nil
         } else if let parsed = Money.cents(from: newText) {
             cents = parsed
-            isInvalid = false
+            invalidText = nil
         } else {
-            isInvalid = true
+            invalidText = newText
         }
     }
 
@@ -73,15 +71,17 @@ struct MoneyField: View {
 struct MoneyRow: View {
     let title: String
     @Binding var cents: Int64
+    @Binding var invalidText: String?
 
-    init(_ title: String, cents: Binding<Int64>) {
+    init(_ title: String, cents: Binding<Int64>, invalidText: Binding<String?>) {
         self.title = title
         self._cents = cents
+        self._invalidText = invalidText
     }
 
     var body: some View {
         LabeledContent {
-            MoneyField(title, cents: $cents)
+            MoneyField(title, cents: $cents, invalidText: $invalidText)
         } label: {
             Text(title)
         }

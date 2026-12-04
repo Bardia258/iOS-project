@@ -4,6 +4,10 @@ import SwiftUI
 /// Also used to edit a saved receipt.
 @MainActor
 public struct ReceiptReviewView: View {
+    private enum AmountField: Hashable {
+        case subtotal, tax, tip, total, item(UUID)
+    }
+
     private let result: ReceiptExtractionResult
     private let title: String
     private let aiAvailability: AIAvailability?
@@ -16,6 +20,7 @@ public struct ReceiptReviewView: View {
     @State private var isConfirmingDiscard = false
     @State private var isSaving = false
     @State private var saveError: String?
+    @State private var invalidAmounts: [AmountField: String] = [:]
 
     private let validator = ReceiptValidator()
 
@@ -51,6 +56,10 @@ public struct ReceiptReviewView: View {
         draft.merchant.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
+    private var canSave: Bool {
+        !merchantIsEmpty && !isSaving && invalidAmounts.isEmpty && !issues.contains(.amountOutOfRange)
+    }
+
     public var body: some View {
         Form {
             bannersSection
@@ -67,13 +76,13 @@ public struct ReceiptReviewView: View {
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
                 Button("Cancel") {
-                    if draft == result.draft { onCancel() } else { isConfirmingDiscard = true }
+                    if draft == result.draft && invalidAmounts.isEmpty { onCancel() } else { isConfirmingDiscard = true }
                 }
                 .disabled(isSaving)
             }
             ToolbarItem(placement: .confirmationAction) {
                 Button("Save", action: save)
-                    .disabled(merchantIsEmpty || isSaving)
+                    .disabled(!canSave)
             }
             ToolbarItem(placement: .primaryAction) {
                 Button {
@@ -109,7 +118,7 @@ public struct ReceiptReviewView: View {
     }
 
     private func save() {
-        guard !isSaving else { return }
+        guard canSave else { return }
         isSaving = true
         let record = draft.makeRecord()
         Task {
@@ -124,9 +133,13 @@ public struct ReceiptReviewView: View {
     @ViewBuilder
     private var bannersSection: some View {
         let methodBanner = methodBannerView
-        if methodBanner != nil || !issues.isEmpty {
+        if methodBanner != nil || !issues.isEmpty || !invalidAmounts.isEmpty {
             Section {
                 methodBanner
+                if !invalidAmounts.isEmpty {
+                    BannerView(kind: .warning, title: "Correct invalid amounts before saving",
+                               systemImage: "exclamationmark.triangle.fill")
+                }
                 ForEach(issues) { issue in
                     BannerView(kind: .warning, title: issueTitle(issue), message: issue.message,
                                systemImage: "exclamationmark.triangle.fill")
@@ -158,6 +171,7 @@ public struct ReceiptReviewView: View {
         case .itemsDoNotMatchSubtotal: "Items don't match the subtotal"
         case .totalDoesNotAddUp: "Total doesn't add up"
         case .missingTotal: "Missing total"
+        case .amountOutOfRange: "Amount is out of range"
         }
     }
 
@@ -194,9 +208,12 @@ public struct ReceiptReviewView: View {
     private var itemsSection: some View {
         Section {
             ForEach($draft.lineItems) { $item in
-                LineItemEditorRow(item: $item)
+                LineItemEditorRow(item: $item, invalidPrice: invalidText(for: .item(item.id)))
             }
-            .onDelete { draft.lineItems.remove(atOffsets: $0) }
+            .onDelete { offsets in
+                for offset in offsets { invalidAmounts[.item(draft.lineItems[offset].id)] = nil }
+                draft.lineItems.remove(atOffsets: offsets)
+            }
             .onMove { draft.lineItems.move(fromOffsets: $0, toOffset: $1) }
 
             Button {
@@ -221,26 +238,32 @@ public struct ReceiptReviewView: View {
 
     private var totalsSection: some View {
         Section("Totals") {
-            if !draft.lineItems.isEmpty {
+            if !draft.lineItems.isEmpty, !issues.contains(.amountOutOfRange) {
                 LabeledContent("Items total", value: Money.format(cents: draft.lineItemsSumCents))
                     .foregroundStyle(.secondary)
             }
-            MoneyRow("Subtotal", cents: $draft.subtotalCents)
-            MoneyRow("Tax", cents: $draft.taxCents)
-            MoneyRow("Tip", cents: $draft.tipCents)
-            MoneyRow("Total", cents: $draft.totalCents)
+            MoneyRow("Subtotal", cents: $draft.subtotalCents, invalidText: invalidText(for: .subtotal))
+            MoneyRow("Tax", cents: $draft.taxCents, invalidText: invalidText(for: .tax))
+            MoneyRow("Tip", cents: $draft.tipCents, invalidText: invalidText(for: .tip))
+            MoneyRow("Total", cents: $draft.totalCents, invalidText: invalidText(for: .total))
                 .font(.headline)
 
             // One-tap fixes for the validation warnings.
             if issues.contains(where: { if case .itemsDoNotMatchSubtotal = $0 { true } else { false } }) {
                 Button("Set subtotal to items total") { draft.subtotalCents = draft.lineItemsSumCents }
+                    .disabled(!invalidAmounts.isEmpty)
             }
             if issues.contains(where: { if case .totalDoesNotAddUp = $0 { true } else { false } }) {
                 Button("Set total to subtotal + tax + tip") {
                     draft.totalCents = draft.subtotalCents + draft.taxCents + draft.tipCents
                 }
+                .disabled(!invalidAmounts.isEmpty)
             }
         }
+    }
+
+    private func invalidText(for field: AmountField) -> Binding<String?> {
+        Binding(get: { invalidAmounts[field] }, set: { invalidAmounts[field] = $0 })
     }
 
     @ViewBuilder

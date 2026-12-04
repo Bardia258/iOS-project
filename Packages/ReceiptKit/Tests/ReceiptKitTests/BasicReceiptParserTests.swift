@@ -89,6 +89,24 @@ final class BasicReceiptParserTests: XCTestCase {
         XCTAssertEqual(draft.totalCents, 1000)
     }
 
+    func testPaymentBalanceDoesNotOverwritePurchaseTotal() {
+        let draft = parser.parse("""
+        SHOP
+        ITEM ONE 10.00
+        TOTAL 10.00
+        VISA 5.00
+        BALANCE DUE 5.00
+        VISA 5.00
+        AMOUNT DUE 0.00
+        """)
+        XCTAssertEqual(draft.totalCents, 1000)
+    }
+
+    func testUnpaidBalanceCanSupplyAMissingTotal() {
+        let draft = parser.parse("PARKING LOT\nBALANCE DUE 5.25")
+        XCTAssertEqual(draft.totalCents, 525)
+    }
+
     func testTipPrintedAfterFirstTotalUsesFinalTotal() {
         let draft = parser.parse("""
         DINER

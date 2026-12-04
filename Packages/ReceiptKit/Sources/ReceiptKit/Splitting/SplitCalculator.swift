@@ -45,20 +45,11 @@ struct SplitCalculator {
 
         // A printed tax or gratuity can already be included in the item prices.
         // Accept only an exact, unambiguous match with the printed total.
-        let taxOptions = receipt.taxCents == 0 ? [0] : [0, receipt.taxCents]
-        let tipOptions = receipt.tipCents == 0 ? [0] : [0, receipt.tipCents]
-        let matches = taxOptions.flatMap { tax in
-            tipOptions.compactMap { tip -> (tax: Int64, tip: Int64)? in
-                guard total + tax + tip == receipt.totalCents else { return nil }
-                let embedded = receipt.taxCents - tax + receipt.tipCents - tip
-                guard receipt.subtotalCents == total || receipt.subtotalCents == total - embedded
-                else { return nil }
-                return (tax, tip)
-            }
-        }
+        let matches = ReceiptCharges.matching(itemsCents: total, subtotalCents: receipt.subtotalCents,
+                                              taxCents: receipt.taxCents, tipCents: receipt.tipCents,
+                                              totalCents: receipt.totalCents)
         guard matches.count == 1, let charges = matches.first else { throw SplitError.totalsMismatch }
         let embedded = receipt.taxCents - charges.tax + receipt.tipCents - charges.tip
-        guard embedded <= total else { throw SplitError.totalsMismatch }
         self.units = units
         self.itemTotalCents = total
         self.taxCents = charges.tax

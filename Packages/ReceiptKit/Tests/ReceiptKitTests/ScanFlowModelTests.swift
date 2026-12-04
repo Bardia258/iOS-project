@@ -14,6 +14,38 @@ struct FakeOCR: OCRService {
     }
 }
 
+private actor DelayedResult<Value: Sendable> {
+    private var result: CheckedContinuation<Value, Never>?
+    private var started: CheckedContinuation<Void, Never>?
+
+    func load() async -> Value {
+        await withCheckedContinuation { continuation in
+            result = continuation
+            started?.resume()
+            started = nil
+        }
+    }
+
+    func waitUntilStarted() async {
+        if result == nil {
+            await withCheckedContinuation { started = $0 }
+        }
+    }
+
+    func finish(with value: Value) {
+        result?.resume(returning: value)
+        result = nil
+    }
+}
+
+private struct DelayedOCR: OCRService {
+    let response: DelayedResult<Result<OCRResult, OCRError>>
+
+    func recognizeText(in images: [CGImage]) async throws -> OCRResult {
+        try await response.load().get()
+    }
+}
+
 @MainActor
 final class FakeCamera: CameraAccess {
     var isCameraAvailable: Bool
@@ -89,6 +121,36 @@ final class ScanFlowModelTests: XCTestCase {
 
         flow.retake()
         XCTAssertEqual(flow.step, .idle)
+    }
+
+    @MainActor
+    func testCancelledOCRFailureDoesNotReplaceIdleStateOrRestoreOldPhoto() async {
+        let response = DelayedResult<Result<OCRResult, OCRError>>()
+        let flow = ScanFlowModel(ocr: DelayedOCR(response: response))
+        flow.process(images: [receiptImage])
+        await response.waitUntilStarted()
+        flow.cancel()
+        await response.finish(with: .failure(.noTextFound))
+        await flow.waitUntilIdle()
+
+        XCTAssertEqual(flow.step, .idle)
+        flow.enterManually()
+        guard case .review(let result) = flow.step else { return XCTFail("Expected manual review") }
+        XCTAssertNil(result.draft.imageData)
+    }
+
+    @MainActor
+    func testLatePhotoFailureDoesNotReplaceManualReview() async {
+        let response = DelayedResult<Data?>()
+        let flow = model()
+        flow.processPhoto { await response.load() }
+        await response.waitUntilStarted()
+        flow.enterManually()
+        let manualReview = flow.step
+        await response.finish(with: nil)
+        await flow.waitUntilIdle()
+
+        XCTAssertEqual(flow.step, manualReview)
     }
 
     @MainActor

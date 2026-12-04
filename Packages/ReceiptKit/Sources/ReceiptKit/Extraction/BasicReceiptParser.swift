@@ -34,10 +34,12 @@ public struct BasicReceiptParser: Sendable {
 
         var items: [LineItemDraft] = []
         var subtotal: Int64?
-        var taxLines: Int64 = 0
+        var taxLines: [Int64] = []
         var taxTotal: Int64?
         var tip: Int64?
         var total: Int64?
+        var balance: Int64?
+        var reachedPayment = false
         var reachedSummary = false
         var pendingQuantity: (count: Int, unitCents: Int64)?
 
@@ -49,7 +51,7 @@ public struct BasicReceiptParser: Sendable {
                 subtotal = cents
                 reachedSummary = true
             case .tax:
-                taxLines += cents
+                taxLines.append(cents)
                 reachedSummary = true
             case .taxTotal:
                 taxTotal = cents
@@ -61,7 +63,15 @@ public struct BasicReceiptParser: Sendable {
                 // Keep the last one: some receipts print TOTAL, then TIP, then a final TOTAL.
                 total = cents
                 reachedSummary = true
-            case .payment, .savings:
+            case .amountDue:
+                if !reachedPayment, total == nil || cents > 0 { total = cents }
+                reachedSummary = true
+            case .balance:
+                if !reachedPayment { balance = cents }
+                reachedSummary = true
+            case .payment:
+                reachedPayment = true
+            case .savings:
                 continue
             case .other:
                 guard !reachedSummary else { continue }
@@ -81,12 +91,17 @@ public struct BasicReceiptParser: Sendable {
             }
         }
 
-        let tax = taxTotal ?? taxLines
+        let tax = taxTotal ?? Money.sumCents(taxLines)
         let tipCents = tip ?? 0
-        let itemsSum = items.reduce(Int64(0)) { $0 + $1.totalCents }
-        let subtotalCents = subtotal
-            ?? (items.isEmpty ? total.map { $0 - tax - tipCents } : itemsSum)
-            ?? 0
+        let printedTotal = total ?? balance
+        let itemsSum = Money.sumCents(items.lazy.map(\.totalCents))
+        let inferredSubtotal: Int64
+        if items.isEmpty, let printedTotal {
+            inferredSubtotal = Money.clampedCents(Decimal(printedTotal) - Decimal(tax) - Decimal(tipCents))
+        } else {
+            inferredSubtotal = itemsSum
+        }
+        let subtotalCents = subtotal ?? inferredSubtotal
 
         return ReceiptDraft(
             merchant: Self.merchant(in: lines, dateParser: dateParser),
@@ -96,7 +111,7 @@ public struct BasicReceiptParser: Sendable {
             subtotalCents: subtotalCents,
             taxCents: tax,
             tipCents: tipCents,
-            totalCents: total ?? subtotalCents + tax + tipCents,
+            totalCents: printedTotal ?? Money.sumCents([subtotalCents, tax, tipCents]),
             rawText: text,
             extractionMethod: .basic
         )

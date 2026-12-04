@@ -18,6 +18,24 @@ public enum Money {
     /// from normalized strings, independent of the user's region settings.
     private static let posix = Locale(identifier: "en_US_POSIX")
 
+    static func isValidAmount(_ cents: Int64) -> Bool {
+        (-maxAbsCents...maxAbsCents).contains(cents)
+    }
+
+    static func lineTotal(unitPriceCents: Int64, quantity: Int) -> Int64? {
+        let (total, overflow) = unitPriceCents.multipliedReportingOverflow(by: Int64(quantity))
+        return !overflow && isValidAmount(total) ? total : nil
+    }
+
+    static func sumCents(_ amounts: some Sequence<Int64>) -> Int64 {
+        clampedCents(amounts.reduce(Decimal.zero) { $0 + Decimal($1) })
+    }
+
+    static func clampedCents(_ cents: Decimal) -> Int64 {
+        let clamped = min(max(cents, Decimal(Int64.min)), Decimal(Int64.max))
+        return NSDecimalNumber(decimal: clamped).int64Value
+    }
+
     /// The user's currency, falling back to Canadian dollars.
     public static var defaultCurrencyCode: String {
         Locale.current.currency?.identifier ?? "CAD"
@@ -46,9 +64,10 @@ public enum Money {
     public static func cents(from amount: Decimal) -> Int64? {
         guard !amount.isNaN else { return nil }
         var scaled = amount * 100
+        guard !scaled.isNaN else { return nil }
         var rounded = Decimal()
         NSDecimalRound(&rounded, &scaled, 0, .bankers)
-        guard abs(rounded) <= Decimal(maxAbsCents) else { return nil }
+        guard !rounded.isNaN, abs(rounded) <= Decimal(maxAbsCents) else { return nil }
         return NSDecimalNumber(decimal: rounded).int64Value
     }
 
@@ -88,25 +107,54 @@ public enum Money {
             s = String(s.dropFirst().dropLast())
         }
 
-        // Keep only digits, separators and minus signs. This drops currency
-        // symbols and codes ("$", "€", "CAD") and spaces.
-        var kept = s.filter { $0.isASCII && ($0.isNumber || $0 == "." || $0 == "," || $0 == "-") }
-
-        // A minus is allowed only at the very start or very end.
-        if kept.hasPrefix("-") {
-            negative.toggle()
-            kept.removeFirst()
-        } else if kept.hasSuffix("-") {
-            negative.toggle()
-            kept.removeLast()
+        // Allow one sign before or after the amount, including its currency marker.
+        s = s.trimmingCharacters(in: .whitespacesAndNewlines)
+        if s.hasPrefix("-") || s.hasSuffix("-") {
+            guard !negative else { return nil }
+            negative = true
+            if s.hasPrefix("-") { s.removeFirst() } else { s.removeLast() }
         }
-        guard !kept.contains("-"), kept.contains(where: \.isNumber) else { return nil }
 
-        guard let normalized = normalize(kept, groupingSeparator: locale.groupingSeparator),
+        // Find the amount and accept only a recognized currency marker at either end.
+        let isNumberCharacter: (Character) -> Bool = { $0.isASCIIDigit || $0 == "." || $0 == "," }
+        guard let start = s.firstIndex(where: isNumberCharacter),
+              let end = s.lastIndex(where: isNumberCharacter)
+        else { return nil }
+        var prefix = s[..<start].trimmingCharacters(in: .whitespacesAndNewlines)
+        var suffix = s[s.index(after: end)...].trimmingCharacters(in: .whitespacesAndNewlines)
+        if prefix.hasSuffix("-") || suffix.hasPrefix("-") {
+            guard !negative else { return nil }
+            negative = true
+            if prefix.hasSuffix("-") { prefix.removeLast() } else { suffix.removeFirst() }
+            prefix = prefix.trimmingCharacters(in: .whitespaces)
+            suffix = suffix.trimmingCharacters(in: .whitespaces)
+        }
+        guard prefix.isEmpty || suffix.isEmpty,
+              isCurrencyMarker(prefix + suffix, locale: locale)
+        else { return nil }
+        let groups = s[start...end].split(whereSeparator: { $0.isWhitespace && !$0.isNewline })
+        if groups.count > 1 {
+            guard let first = groups.first, let last = groups.last,
+                  (1...3).contains(first.count), first.allSatisfy(\.isASCIIDigit),
+                  groups.dropFirst().dropLast().allSatisfy({ $0.count == 3 && $0.allSatisfy(\.isASCIIDigit) }),
+                  last.prefix(while: \.isASCIIDigit).count == 3
+            else { return nil }
+        }
+        let kept = groups.joined()
+        guard kept.allSatisfy(isNumberCharacter) else { return nil }
+
+        let groupingSeparator = groups.count > 1 ? nil : locale.groupingSeparator
+        guard let normalized = normalize(kept, groupingSeparator: groupingSeparator),
               let amount = Decimal(string: normalized, locale: posix)
         else { return nil }
 
         return cents(from: negative ? -amount : amount)
+    }
+
+    private static func isCurrencyMarker(_ marker: String, locale: Locale) -> Bool {
+        marker.isEmpty || marker == locale.currencySymbol
+            || (marker.count == 1 && marker.first?.isCurrencySymbol == true)
+            || (marker.count == 3 && Locale.Currency(marker.uppercased()).isISOCurrency)
     }
 
     /// Turns digits with "." and "," into a POSIX number string ("1234.56"),

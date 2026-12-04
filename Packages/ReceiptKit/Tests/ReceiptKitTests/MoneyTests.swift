@@ -103,6 +103,7 @@ final class MoneyTests: XCTestCase {
         XCTAssertEqual(Money.cents(from: "3.00-", locale: enCA), -300)
         XCTAssertEqual(Money.cents(from: "(3.00)", locale: enCA), -300)
         XCTAssertEqual(Money.cents(from: "-$3.00", locale: enCA), -300)
+        XCTAssertEqual(Money.cents(from: "$-3.00", locale: enCA), -300)
         XCTAssertEqual(Money.cents(from: "\u{2212}3.00", locale: enCA), -300)
     }
 
@@ -116,6 +117,16 @@ final class MoneyTests: XCTestCase {
         XCTAssertNil(Money.cents(from: "1,23,456.00", locale: enCA)) // bad grouping
         XCTAssertNil(Money.cents(from: "1.234,56.78", locale: enCA))
         XCTAssertNil(Money.cents(from: "999999999999999999", locale: enCA)) // out of range
+        XCTAssertNil(Money.cents(from: "1e3", locale: enCA))
+        XCTAssertNil(Money.cents(from: "12O5", locale: enCA))
+        XCTAssertNil(Money.cents(from: "not $12.00", locale: enCA))
+        XCTAssertNil(Money.cents(from: "12 34", locale: enCA))
+    }
+
+    func testRejectsOutOfRangeLineTotals() {
+        XCTAssertEqual(Money.lineTotal(unitPriceCents: -125, quantity: 3), -375)
+        XCTAssertNil(Money.lineTotal(unitPriceCents: Money.maxAbsCents, quantity: 2))
+        XCTAssertNil(Money.lineTotal(unitPriceCents: Money.maxAbsCents, quantity: 999))
     }
 
     func testFormatThenParseRoundTrips() {

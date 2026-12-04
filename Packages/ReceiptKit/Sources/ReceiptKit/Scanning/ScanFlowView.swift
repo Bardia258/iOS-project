@@ -52,28 +52,16 @@ public struct ScanFlowView: View {
         }
         .interactiveDismissDisabled(model.isProcessing || isReviewing)
         .fullScreenCover(isPresented: $model.isShowingCamera) {
-            DocumentCameraView { outcome in model.cameraFinished(outcome) }
-                .ignoresSafeArea()
+            DocumentCameraView { outcome in
+                if model.isShowingCamera { model.cameraFinished(outcome) }
+            }
+            .ignoresSafeArea()
         }
         .photosPicker(isPresented: $isShowingPhotoPicker, selection: $photoItem, matching: .images)
         .onChange(of: photoItem) { _, item in
             guard let item else { return }
             photoItem = nil
-            // The completion-handler form hands back only `Data` (Sendable),
-            // then we hop to the main actor to update the model.
-            let model = self.model
-            _ = item.loadTransferable(type: Data.self) { result in
-                let data = try? result.get()
-                DispatchQueue.main.async {
-                    MainActor.assumeIsolated {
-                        if let data {
-                            model.processPhoto(data: data)
-                        } else {
-                            model.photoLoadFailed()
-                        }
-                    }
-                }
-            }
+            model.processPhoto { try await item.loadTransferable(type: Data.self) }
         }
         .alert("Camera access is off", isPresented: $model.showCameraPermissionAlert) {
             Button("Open Settings") {

@@ -85,6 +85,7 @@ public final class ScanFlowModel {
     @ObservationIgnored private let extraction: ReceiptExtractionService
     @ObservationIgnored private let camera: any CameraAccess
     @ObservationIgnored private var task: Task<Void, Never>?
+    @ObservationIgnored private var cameraRequest: UUID?
     /// The last captured image, kept so "Enter Manually" after a failure
     /// still saves the photo with the receipt.
     @ObservationIgnored private var lastImageData: Data?
@@ -121,11 +122,18 @@ public final class ScanFlowModel {
     // MARK: - Camera
 
     public func startCamera() async {
+        cancelPendingWork()
+        lastImageData = nil
         guard camera.isCameraAvailable else {
             setStep(.failed(.cameraUnavailable))
             return
         }
-        if await camera.requestAccess() {
+        let request = UUID()
+        cameraRequest = request
+        let granted = await camera.requestAccess()
+        guard cameraRequest == request, !Task.isCancelled else { return }
+        cameraRequest = nil
+        if granted {
             setStep(.capturing)
             isShowingCamera = true
         } else {
@@ -148,14 +156,24 @@ public final class ScanFlowModel {
     // MARK: - Photo library
 
     public func processPhoto(data: Data) {
+        processPhoto { data }
+    }
+
+    func processPhoto(loadData: @escaping @Sendable () async throws -> Data?) {
         start {
-            self.setStep(.readingText)
+            let data = try? await loadData()
+            guard !Task.isCancelled else { return }
+            guard let data else {
+                self.photoLoadFailed()
+                return
+            }
             // Decoding a large photo is slow, so do it off the main actor.
             let image = await Task.detached(priority: .userInitiated) {
                 ImageNormalizer.uprightImage(from: data)
             }.value
+            guard !Task.isCancelled else { return }
             guard let image else {
-                self.setStep(.failed(.photoLoadFailed))
+                self.photoLoadFailed()
                 return
             }
             await self.run(images: [image])
@@ -163,6 +181,7 @@ public final class ScanFlowModel {
     }
 
     public func photoLoadFailed() {
+        cancelPendingWork()
         setStep(.failed(.photoLoadFailed))
     }
 
@@ -173,20 +192,26 @@ public final class ScanFlowModel {
     }
 
     private func run(images: [CGImage]) async {
-        setStep(.readingText)
         // Encode the JPEG for storage in parallel with OCR.
         async let jpeg = Self.encodeFirstPage(images)
 
-        let text: String
+        let recognition: Result<OCRResult, Error>
         do {
-            text = try await ocr.recognizeText(in: images).text
+            recognition = .success(try await ocr.recognizeText(in: images))
         } catch {
-            lastImageData = await jpeg
+            recognition = .failure(error)
+        }
+        let imageData = await jpeg
+        guard !Task.isCancelled else { return }
+        lastImageData = imageData
+
+        let text: String
+        switch recognition {
+        case .success(let result): text = result.text
+        case .failure(let error):
             setStep(.failed((error as? OCRError).map(ScanFailure.init) ?? .imageUnreadable))
             return
         }
-        lastImageData = await jpeg
-        guard !Task.isCancelled else { return }
 
         setStep(.extracting)
         let fields = await extraction.extractFields(from: text)
@@ -206,19 +231,20 @@ public final class ScanFlowModel {
 
     /// Skip extraction and type the receipt in.
     public func enterManually() {
-        task?.cancel()
+        cancelPendingWork()
         setStep(.review(.manual(imageData: lastImageData)))
     }
 
     /// Back to the start, to scan or pick again.
     public func retake() {
-        task?.cancel()
+        cancelPendingWork()
         lastImageData = nil
         setStep(.idle)
     }
 
     public func cancel() {
-        task?.cancel()
+        cancelPendingWork()
+        lastImageData = nil
         isShowingCamera = false
         setStep(.idle)
     }
@@ -226,8 +252,18 @@ public final class ScanFlowModel {
     // MARK: - Helpers
 
     private func start(_ operation: @escaping @MainActor () async -> Void) {
+        cancelPendingWork()
+        lastImageData = nil
+        setStep(.readingText)
+        task = Task {
+            guard !Task.isCancelled else { return }
+            await operation()
+        }
+    }
+
+    private func cancelPendingWork() {
+        cameraRequest = nil
         task?.cancel()
-        task = Task { await operation() }
     }
 
     private func setStep(_ newStep: ScanStep) {

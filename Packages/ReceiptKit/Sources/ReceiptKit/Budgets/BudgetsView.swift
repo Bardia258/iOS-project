@@ -99,6 +99,7 @@ struct BudgetEditorView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var category: ReceiptCategory?
     @State private var limitCents: Int64
+    @State private var invalidLimit: String?
 
     init(existing: BudgetRecord?, allBudgets: [BudgetRecord], onSave: @escaping (BudgetRecord) -> Void) {
         self.existing = existing
@@ -131,9 +132,9 @@ struct BudgetEditorView: View {
                         Label(category.displayName, systemImage: category.systemImage).tag(ReceiptCategory?.some(category))
                     }
                 }
-                MoneyRow("Monthly limit", cents: $limitCents)
+                MoneyRow("Monthly limit", cents: $limitCents, invalidText: $invalidLimit)
             } footer: {
-                if let error {
+                if invalidLimit == nil, let error {
                     Label(error.message, systemImage: "exclamationmark.circle")
                         .foregroundStyle(.red)
                 }
@@ -153,7 +154,7 @@ struct BudgetEditorView: View {
                     onSave(budget)
                     dismiss()
                 }
-                .disabled(error != nil)
+                .disabled(invalidLimit != nil || error != nil)
             }
         }
     }
