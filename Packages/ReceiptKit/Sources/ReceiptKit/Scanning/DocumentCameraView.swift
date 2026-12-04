@@ -31,8 +31,11 @@ struct DocumentCameraView: UIViewControllerRepresentable {
     }
 
     /// Receives VisionKit's delegate callbacks. UIKit always calls them on the
-    /// main thread, which `MainActor.assumeIsolated` states (and checks).
-    final class Coordinator: NSObject, VNDocumentCameraViewControllerDelegate {
+    /// main thread, but VisionKit's protocol isn't marked `@MainActor`, so the
+    /// conformance is `@preconcurrency`: Swift treats the methods as main-actor
+    /// code and checks at runtime that they really arrive on the main thread.
+    @MainActor
+    final class Coordinator: NSObject, @preconcurrency VNDocumentCameraViewControllerDelegate {
         let onFinish: @MainActor (DocumentCameraOutcome) -> Void
 
         init(onFinish: @escaping @MainActor (DocumentCameraOutcome) -> Void) {
@@ -42,18 +45,16 @@ struct DocumentCameraView: UIViewControllerRepresentable {
         func documentCameraViewController(_ controller: VNDocumentCameraViewController,
                                           didFinishWith scan: VNDocumentCameraScan) {
             let images = (0..<scan.pageCount).compactMap { scan.imageOfPage(at: $0).cgImage }
-            let outcome: DocumentCameraOutcome = images.isEmpty ? .failed("No pages were scanned.") : .scanned(images)
-            MainActor.assumeIsolated { onFinish(outcome) }
+            onFinish(images.isEmpty ? .failed("No pages were scanned.") : .scanned(images))
         }
 
         func documentCameraViewControllerDidCancel(_ controller: VNDocumentCameraViewController) {
-            MainActor.assumeIsolated { onFinish(.cancelled) }
+            onFinish(.cancelled)
         }
 
         func documentCameraViewController(_ controller: VNDocumentCameraViewController,
                                           didFailWithError error: Error) {
-            let message = error.localizedDescription
-            MainActor.assumeIsolated { onFinish(.failed(message)) }
+            onFinish(.failed(error.localizedDescription))
         }
     }
 }

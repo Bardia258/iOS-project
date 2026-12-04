@@ -142,7 +142,7 @@ public final class FoundationModelsExtractor: AIReceiptExtractor, @unchecked Sen
                 generating: GeneratedReceipt.self,
                 // Greedy sampling: always the most likely answer, so the same
                 // receipt gives the same result every time.
-                options: GenerationOptions(sampling: .greedy)
+                options: GenerationOptions(samplingMode: .greedy)
             )
             return response.content.output
         } catch let error as LanguageModelSession.GenerationError {

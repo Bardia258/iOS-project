@@ -105,9 +105,12 @@ public struct BasicReceiptParser: Sendable {
     // MARK: - Line items
 
     /// "2 @" or "2 x": a quantity line whose price is the unit price.
+    /// "2 a" is accepted too, because Vision often reads a printed "@" as
+    /// the letter "a". It only counts in this exact shape (number, symbol,
+    /// price, nothing else), so item names containing "a" aren't affected.
     static func quantityOnly(_ label: String) -> Int? {
         let tokens = label.split(separator: " ").map(String.init)
-        if tokens.count == 2, let count = Int(tokens[0]), ["@", "x", "X"].contains(tokens[1]) {
+        if tokens.count == 2, let count = Int(tokens[0]), ["@", "a", "x", "X"].contains(tokens[1]) {
             return (1...999).contains(count) ? count : nil
         }
         if tokens.count == 1, let count = quantityPrefix(tokens[0]) { return count }

@@ -1,58 +1,50 @@
 # ReceiptKit: what has and hasn't been verified
 
-Phases 0 to 7 were written on a Mac with macOS 14.4 and Xcode 15.4 (Swift 5.10,
-iOS 17.5 simulator). The real package needs Xcode 26 (Swift 6.2, iOS 26), which
-requires macOS 15.6 or later.
-
 ## How it was tested
 
-The sources were copied into a scratch package with a temporary Swift 5.10 /
-iOS 17 manifest, built with complete strict concurrency checking and warnings
-treated as errors, and tested on the iOS 17.5 simulator: **140 tests, 0
-failures**. These include real Vision OCR on three rendered receipt images and
-OCR -> basic parser end to end.
+Updated 2026-12-03 on macOS 27.2.1 with **Xcode 27.2** (iOS 27.2 SDK), on an
+M2 MacBook Air with Apple Intelligence on, using the iPhone 18 Pro simulator
+(iOS 27.2). The real package (`swift-tools-version: 6.2`, `.iOS(.v26)`,
+Swift 6 language mode) builds and tests:
 
-## Never compiled
+**143 tests, 0 failures, 1 skipped.**
 
-- `Sources/ReceiptKit/Extraction/FoundationModelsExtractor.swift` (inside
-  `#if canImport(FoundationModels)`): the `@Generable` types, availability
-  mapping, `prewarm()`, `respond(to:generating:options:)`, error mapping.
-- `Tests/ReceiptKitTests/FoundationModelsExtractorTests.swift` (same guard).
-- The real `Package.swift` (`swift-tools-version: 6.2`, `.iOS(.v26)`).
-- Swift 6 language mode itself. Swift 5.10 with complete strict concurrency
-  is close, but Swift 6.2 may flag a few more things (or fewer).
+- Real Vision OCR on the three rendered receipt images, and OCR -> basic
+  parser end to end, all pass.
+- `FoundationModelsExtractorTests` ran against the **real on-device model**:
+  the restaurant and coffee receipts extract correctly.
+- The grocery AI test is **skipped in the simulator only**: Apple's safety
+  filter (SensitiveContentAnalysisML) refuses that text there with
+  "Simulator is not supported". The app correctly falls back to the basic
+  parser. It needs a real device.
+- The partner's `ReceiptManager` app (on `main`) was built with these fixes
+  and run in the simulator: the tabs, screens and photo flow work.
 
-## Compiled, but not run or only partly tested
+Fixes needed for Xcode 27 / Swift 6.2 (in this branch):
 
-- **Foundation Models extraction quality** on real receipts. The fallback
-  logic is tested with a fake model; the real model path is not.
+- `DocumentCameraView`: `@MainActor` coordinator with a `@preconcurrency`
+  VisionKit delegate conformance (Swift 6.2 rejected the old
+  `MainActor.assumeIsolated` version).
+- `FoundationModelsExtractor`: `GenerationOptions(sampling:)` is deprecated;
+  now `samplingMode:` (back-deployed to iOS 26).
+- `BasicReceiptParser`: iOS 27's Vision read "2 @ 1.99" as "2 a 1.99"; the
+  quantity line now accepts "a" in that exact shape.
+
+## Still needs a real iPhone (15 Pro or newer, Apple Intelligence on)
+
 - **Document camera** (`DocumentCameraView`): not available in the simulator.
 - **Camera permission** prompt, the denied alert and its "Open Settings" link.
-- **PhotosPicker** flow (the decoding after it is tested).
-- **All SwiftUI screens**: package tests have no app host, so screens were
-  only built and rendered off-screen to check that they don't crash. Nobody has
-  tapped through them, checked layout, or tried VoiceOver and the largest
-  Dynamic Type sizes.
-- **Swift Charts** donut and bar charts: built, not seen.
+- **AI extraction of the grocery receipt** and of real paper receipts.
 - **Real receipt photos**: OCR was tested only on clean rendered images.
+- Apple Intelligence on and then off: the basic-parser banner should appear.
+- **VoiceOver** and the largest accessibility text size on every screen.
 
-## Checklist once Xcode 26 is available
+## Note for the app project (partner's file, on `main`)
 
-1. `cd Packages/ReceiptKit && xcodebuild test -scheme ReceiptKit -destination 'platform=iOS Simulator,name=iPhone 17'`
-   and fix any Swift 6.2 / iOS 26 errors (expect the Foundation Models file to
-   need small API fixes, if any).
-2. On an Apple silicon Mac with Apple Intelligence on, check that
-   `FoundationModelsExtractorTests` runs instead of skipping.
-3. Open `ReceiptKitDemoRoot` in a preview or a test app and tap through:
-   add (photo / manual), review, save, detail, edit, delete, dashboard, budgets.
-4. On an iPhone 15 Pro or newer: scan real receipts with the document camera,
-   with Apple Intelligence on and then off (fallback banner should appear).
-5. VoiceOver and the largest accessibility text size on every screen.
+`ReceiptManager.xcodeproj` needs `ONLY_ACTIVE_ARCH = YES` in its Debug build
+settings. Without it, Xcode 27 also builds the app for x86_64, the package
+modules are arm64 only, and the build fails with "Unable to resolve module
+dependency: 'ReceiptKit'".
 
-## Needed at integration (app target)
-
-- Info.plist: `NSCameraUsageDescription`, `NSPhotoLibraryUsageDescription`.
-- `CoreDataReceiptStore: ReceiptStore` mapping Receipt / LineItem / Budget.
-- `.receiptKitDestinations { receipt in BillSplitterView(receipt: receipt) }`
-  on each `NavigationStack`, and `.environment(ReceiptLibrary(store: ...))`.
-- Partner's text in the marked section of `AIExplanationView`.
+In Xcode 27 the Simulator app is now **DeviceHub**
+(`Xcode.app/Contents/Applications/DeviceHub.app`).

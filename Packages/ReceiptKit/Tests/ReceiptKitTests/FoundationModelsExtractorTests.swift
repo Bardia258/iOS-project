@@ -15,11 +15,26 @@ final class FoundationModelsExtractorTests: XCTestCase {
         return extractor
     }
 
+    /// In the simulator, Apple's safety filter (SensitiveContentAnalysisML)
+    /// sometimes refuses with "Simulator is not supported" (error 15), for the
+    /// grocery text every time on iOS 27.2. That's a simulator limitation, not
+    /// our code: the service correctly fell back to the basic parser. Skip
+    /// instead of failing, but only in the simulator and only for this error.
+    private func skipIfSimulatorSafetyFilterRefused(_ result: ReceiptExtractionResult) throws {
+        #if targetEnvironment(simulator)
+        if case .modelError(let message) = result.fallbackReason,
+           message.contains("SensitiveContentAnalysisML") {
+            throw XCTSkip("Simulator-only safety filter error; run on a device to test this receipt. (\(message))")
+        }
+        #endif
+    }
+
     func testExtractsRestaurantReceipt() async throws {
         let extractor = try availableExtractor()
         let record = try XCTUnwrap(SampleData.restaurant)
 
         let result = await ReceiptExtractionService(aiExtractor: extractor).extract(from: record.rawText)
+        try skipIfSimulatorSafetyFilterRefused(result)
 
         XCTAssertEqual(result.method, .ai, result.fallbackReason?.message ?? "")
         XCTAssertEqual(result.draft.totalCents, record.totalCents)
@@ -33,6 +48,7 @@ final class FoundationModelsExtractorTests: XCTestCase {
         let record = try XCTUnwrap(SampleData.grocery)
 
         let result = await ReceiptExtractionService(aiExtractor: extractor).extract(from: record.rawText)
+        try skipIfSimulatorSafetyFilterRefused(result)
 
         XCTAssertEqual(result.method, .ai, result.fallbackReason?.message ?? "")
         XCTAssertEqual(result.draft.totalCents, record.totalCents)

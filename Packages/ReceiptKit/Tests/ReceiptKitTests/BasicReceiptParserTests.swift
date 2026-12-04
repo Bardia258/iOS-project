@@ -130,6 +130,20 @@ final class BasicReceiptParserTests: XCTestCase {
         XCTAssertEqual(draft.lineItems.map(\.unitPriceCents), [150, 150, 25])
     }
 
+    /// Vision on iOS 27 read "2 @ 1.99" as "2 a 1.99" on the grocery image.
+    func testAtSignMisreadAsLetterA() {
+        let draft = parser.parse("""
+        MARKET
+        2 a 1.99
+        AVOCADO 3.98
+        A BAGEL 1.25
+        TOTAL 5.23
+        """)
+        XCTAssertEqual(draft.lineItems.map(\.name), ["Avocado", "A Bagel"])
+        XCTAssertEqual(draft.lineItems.map(\.quantity), [2, 1])
+        XCTAssertEqual(draft.lineItems.map(\.totalCents), [398, 125])
+    }
+
     func testDiscountLinesAreNegativeItems() {
         let draft = parser.parse("""
         MARKET
