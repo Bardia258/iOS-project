@@ -80,9 +80,9 @@ public struct ReceiptDetailView: View {
                     result: ReceiptExtractionResult(draft: ReceiptDraft(record: receipt)),
                     title: "Edit Receipt",
                     showsExtractionBanner: false,
-                    onSave: { updated in
+                    persist: { updated in
+                        try await library.persistReviewed(updated, replacing: true)
                         isEditing = false
-                        Task { await library.update(updated) }
                     },
                     onCancel: { isEditing = false }
                 )
@@ -95,7 +95,7 @@ public struct ReceiptDetailView: View {
                 }
             }
         } message: {
-            Text("This can't be undone.")
+            Text("This removes the expense from your dashboard. Saved splits remain in Split History.")
         }
         .libraryErrorAlert(library)
     }

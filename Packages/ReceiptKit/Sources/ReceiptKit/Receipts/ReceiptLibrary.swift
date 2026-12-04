@@ -42,8 +42,7 @@ public final class ReceiptLibrary {
     // MARK: - Loading
 
     public func load() async {
-        _ = await perform { }
-        isLoaded = true
+        isLoaded = await perform { }
     }
 
     // MARK: - Receipts
@@ -56,6 +55,20 @@ public final class ReceiptLibrary {
     @discardableResult
     public func update(_ receipt: ReceiptRecord) async -> Bool {
         await perform { try await self.store.update(receipt) }
+    }
+
+    /// Save from a review sheet. A successful write updates the receipt even
+    /// if another record later prevents a full library reload.
+    func persistReviewed(_ receipt: ReceiptRecord, replacing: Bool = false) async throws {
+        if replacing {
+            try await store.update(receipt)
+        } else {
+            try await store.save(receipt)
+        }
+        receipts.removeAll { $0.id == receipt.id }
+        receipts.append(receipt)
+        receipts.sort { ($0.date, $0.createdAt) > ($1.date, $1.createdAt) }
+        if !isLoaded { await load() }
     }
 
     @discardableResult

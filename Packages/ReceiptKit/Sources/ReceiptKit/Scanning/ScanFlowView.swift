@@ -9,7 +9,7 @@ import SwiftUI
 @MainActor
 public struct ScanFlowView: View {
     private let initialSource: ScanSource?
-    private let onSave: (ReceiptRecord) -> Void
+    private let persist: @MainActor (ReceiptRecord) async throws -> Void
 
     @State private var model: ScanFlowModel
     @State private var photoItem: PhotosPickerItem?
@@ -23,9 +23,15 @@ public struct ScanFlowView: View {
     ///   - onSave: called with the reviewed receipt; the sheet then dismisses itself.
     public init(source: ScanSource? = nil,
                 model: ScanFlowModel? = nil,
-                onSave: @escaping (ReceiptRecord) -> Void) {
+                onSave: @escaping @MainActor (ReceiptRecord) -> Void) {
+        self.init(source: source, model: model, persist: { onSave($0) })
+    }
+
+    init(source: ScanSource? = nil,
+         model: ScanFlowModel? = nil,
+         persist: @escaping @MainActor (ReceiptRecord) async throws -> Void) {
         self.initialSource = source
-        self.onSave = onSave
+        self.persist = persist
         _model = State(wrappedValue: model ?? ScanFlowModel())
     }
 
@@ -46,28 +52,16 @@ public struct ScanFlowView: View {
         }
         .interactiveDismissDisabled(model.isProcessing || isReviewing)
         .fullScreenCover(isPresented: $model.isShowingCamera) {
-            DocumentCameraView { outcome in model.cameraFinished(outcome) }
-                .ignoresSafeArea()
+            DocumentCameraView { outcome in
+                if model.isShowingCamera { model.cameraFinished(outcome) }
+            }
+            .ignoresSafeArea()
         }
         .photosPicker(isPresented: $isShowingPhotoPicker, selection: $photoItem, matching: .images)
         .onChange(of: photoItem) { _, item in
             guard let item else { return }
             photoItem = nil
-            // The completion-handler form hands back only `Data` (Sendable),
-            // then we hop to the main actor to update the model.
-            let model = self.model
-            _ = item.loadTransferable(type: Data.self) { result in
-                let data = try? result.get()
-                DispatchQueue.main.async {
-                    MainActor.assumeIsolated {
-                        if let data {
-                            model.processPhoto(data: data)
-                        } else {
-                            model.photoLoadFailed()
-                        }
-                    }
-                }
-            }
+            model.processPhoto { try await item.loadTransferable(type: Data.self) }
         }
         .alert("Camera access is off", isPresented: $model.showCameraPermissionAlert) {
             Button("Open Settings") {
@@ -118,8 +112,8 @@ public struct ScanFlowView: View {
         ReceiptReviewView(
             result: result,
             aiAvailability: model.aiAvailability,
-            onSave: { record in
-                onSave(record)
+            persist: { record in
+                try await persist(record)
                 dismiss()
             },
             onCancel: {

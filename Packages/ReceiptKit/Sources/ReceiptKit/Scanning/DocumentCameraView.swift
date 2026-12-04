@@ -16,7 +16,7 @@ public enum DocumentCameraOutcome: Sendable {
 /// Not available in the simulator (`VNDocumentCameraViewController.isSupported`
 /// is false there); the photo picker is the simulator path.
 struct DocumentCameraView: UIViewControllerRepresentable {
-    let onFinish: @MainActor (DocumentCameraOutcome) -> Void
+    let onFinish: @MainActor @Sendable (DocumentCameraOutcome) -> Void
 
     func makeUIViewController(context: Context) -> VNDocumentCameraViewController {
         let controller = VNDocumentCameraViewController()
@@ -30,31 +30,34 @@ struct DocumentCameraView: UIViewControllerRepresentable {
         Coordinator(onFinish: onFinish)
     }
 
-    /// Receives VisionKit's delegate callbacks. UIKit always calls them on the
-    /// main thread, but VisionKit's protocol isn't marked `@MainActor`, so the
-    /// conformance is `@preconcurrency`: Swift treats the methods as main-actor
-    /// code and checks at runtime that they really arrive on the main thread.
-    @MainActor
-    final class Coordinator: NSObject, @preconcurrency VNDocumentCameraViewControllerDelegate {
-        let onFinish: @MainActor (DocumentCameraOutcome) -> Void
+    /// Converts VisionKit's delegate callbacks to values the main actor can receive.
+    final class Coordinator: NSObject, VNDocumentCameraViewControllerDelegate {
+        private let onFinish: @MainActor @Sendable (DocumentCameraOutcome) -> Void
 
-        init(onFinish: @escaping @MainActor (DocumentCameraOutcome) -> Void) {
+        init(onFinish: @escaping @MainActor @Sendable (DocumentCameraOutcome) -> Void) {
             self.onFinish = onFinish
         }
 
         func documentCameraViewController(_ controller: VNDocumentCameraViewController,
                                           didFinishWith scan: VNDocumentCameraScan) {
             let images = (0..<scan.pageCount).compactMap { scan.imageOfPage(at: $0).cgImage }
-            onFinish(images.isEmpty ? .failed("No pages were scanned.") : .scanned(images))
+            let outcome: DocumentCameraOutcome = images.isEmpty ? .failed("No pages were scanned.") : .scanned(images)
+            finish(outcome)
         }
 
         func documentCameraViewControllerDidCancel(_ controller: VNDocumentCameraViewController) {
-            onFinish(.cancelled)
+            finish(.cancelled)
         }
 
         func documentCameraViewController(_ controller: VNDocumentCameraViewController,
                                           didFailWithError error: Error) {
-            onFinish(.failed(error.localizedDescription))
+            finish(.failed(error.localizedDescription))
+        }
+
+        private func finish(_ outcome: DocumentCameraOutcome) {
+            Task { @MainActor [onFinish] in
+                onFinish(outcome)
+            }
         }
     }
 }

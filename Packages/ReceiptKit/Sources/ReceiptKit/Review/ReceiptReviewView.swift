@@ -4,16 +4,23 @@ import SwiftUI
 /// Also used to edit a saved receipt.
 @MainActor
 public struct ReceiptReviewView: View {
+    private enum AmountField: Hashable {
+        case subtotal, tax, tip, total, item(UUID)
+    }
+
     private let result: ReceiptExtractionResult
     private let title: String
     private let aiAvailability: AIAvailability?
     private let showsExtractionBanner: Bool
-    private let onSave: (ReceiptRecord) -> Void
+    private let persist: @MainActor (ReceiptRecord) async throws -> Void
     private let onCancel: () -> Void
 
     @State private var draft: ReceiptDraft
     @State private var isShowingExplanation = false
     @State private var isConfirmingDiscard = false
+    @State private var isSaving = false
+    @State private var saveError: String?
+    @State private var invalidAmounts: [AmountField: String] = [:]
 
     private let validator = ReceiptValidator()
 
@@ -21,13 +28,23 @@ public struct ReceiptReviewView: View {
                 title: String = "Review Receipt",
                 aiAvailability: AIAvailability? = nil,
                 showsExtractionBanner: Bool = true,
-                onSave: @escaping (ReceiptRecord) -> Void,
+                onSave: @escaping @MainActor (ReceiptRecord) -> Void,
                 onCancel: @escaping () -> Void) {
+        self.init(result: result, title: title, aiAvailability: aiAvailability,
+                  showsExtractionBanner: showsExtractionBanner, persist: { onSave($0) }, onCancel: onCancel)
+    }
+
+    init(result: ReceiptExtractionResult,
+         title: String = "Review Receipt",
+         aiAvailability: AIAvailability? = nil,
+         showsExtractionBanner: Bool = true,
+         persist: @escaping @MainActor (ReceiptRecord) async throws -> Void,
+         onCancel: @escaping () -> Void) {
         self.result = result
         self.title = title
         self.aiAvailability = aiAvailability
         self.showsExtractionBanner = showsExtractionBanner
-        self.onSave = onSave
+        self.persist = persist
         self.onCancel = onCancel
         _draft = State(initialValue: result.draft)
     }
@@ -39,6 +56,10 @@ public struct ReceiptReviewView: View {
         draft.merchant.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
+    private var canSave: Bool {
+        !merchantIsEmpty && !isSaving && invalidAmounts.isEmpty && !issues.contains(.amountOutOfRange)
+    }
+
     public var body: some View {
         Form {
             bannersSection
@@ -46,18 +67,22 @@ public struct ReceiptReviewView: View {
             itemsSection
             totalsSection
             rawTextSection
+            if isSaving { ProgressView("Saving receipt…") }
         }
+        .disabled(isSaving)
+        .interactiveDismissDisabled(isSaving)
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
                 Button("Cancel") {
-                    if draft == result.draft { onCancel() } else { isConfirmingDiscard = true }
+                    if draft == result.draft && invalidAmounts.isEmpty { onCancel() } else { isConfirmingDiscard = true }
                 }
+                .disabled(isSaving)
             }
             ToolbarItem(placement: .confirmationAction) {
-                Button("Save") { onSave(draft.makeRecord()) }
-                    .disabled(merchantIsEmpty)
+                Button("Save", action: save)
+                    .disabled(!canSave)
             }
             ToolbarItem(placement: .primaryAction) {
                 Button {
@@ -65,11 +90,20 @@ public struct ReceiptReviewView: View {
                 } label: {
                     Label("How this AI feature works", systemImage: "info.circle")
                 }
+                .disabled(isSaving)
             }
         }
         .confirmationDialog("Discard your changes?", isPresented: $isConfirmingDiscard, titleVisibility: .visible) {
             Button("Discard Changes", role: .destructive, action: onCancel)
             Button("Keep Editing", role: .cancel) {}
+        }
+        .alert("Couldn’t Save Receipt", isPresented: Binding(
+            get: { saveError != nil },
+            set: { if !$0 { saveError = nil } }
+        )) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(saveError ?? "")
         }
         .sheet(isPresented: $isShowingExplanation) {
             NavigationStack {
@@ -83,14 +117,29 @@ public struct ReceiptReviewView: View {
         }
     }
 
+    private func save() {
+        guard canSave else { return }
+        isSaving = true
+        let record = draft.makeRecord()
+        Task {
+            defer { isSaving = false }
+            do { try await persist(record) }
+            catch { saveError = error.localizedDescription }
+        }
+    }
+
     // MARK: - Sections
 
     @ViewBuilder
     private var bannersSection: some View {
         let methodBanner = methodBannerView
-        if methodBanner != nil || !issues.isEmpty {
+        if methodBanner != nil || !issues.isEmpty || !invalidAmounts.isEmpty {
             Section {
                 methodBanner
+                if !invalidAmounts.isEmpty {
+                    BannerView(kind: .warning, title: "Correct invalid amounts before saving",
+                               systemImage: "exclamationmark.triangle.fill")
+                }
                 ForEach(issues) { issue in
                     BannerView(kind: .warning, title: issueTitle(issue), message: issue.message,
                                systemImage: "exclamationmark.triangle.fill")
@@ -122,6 +171,7 @@ public struct ReceiptReviewView: View {
         case .itemsDoNotMatchSubtotal: "Items don't match the subtotal"
         case .totalDoesNotAddUp: "Total doesn't add up"
         case .missingTotal: "Missing total"
+        case .amountOutOfRange: "Amount is out of range"
         }
     }
 
@@ -158,9 +208,12 @@ public struct ReceiptReviewView: View {
     private var itemsSection: some View {
         Section {
             ForEach($draft.lineItems) { $item in
-                LineItemEditorRow(item: $item)
+                LineItemEditorRow(item: $item, invalidPrice: invalidText(for: .item(item.id)))
             }
-            .onDelete { draft.lineItems.remove(atOffsets: $0) }
+            .onDelete { offsets in
+                for offset in offsets { invalidAmounts[.item(draft.lineItems[offset].id)] = nil }
+                draft.lineItems.remove(atOffsets: offsets)
+            }
             .onMove { draft.lineItems.move(fromOffsets: $0, toOffset: $1) }
 
             Button {
@@ -185,26 +238,32 @@ public struct ReceiptReviewView: View {
 
     private var totalsSection: some View {
         Section("Totals") {
-            if !draft.lineItems.isEmpty {
+            if !draft.lineItems.isEmpty, !issues.contains(.amountOutOfRange) {
                 LabeledContent("Items total", value: Money.format(cents: draft.lineItemsSumCents))
                     .foregroundStyle(.secondary)
             }
-            MoneyRow("Subtotal", cents: $draft.subtotalCents)
-            MoneyRow("Tax", cents: $draft.taxCents)
-            MoneyRow("Tip", cents: $draft.tipCents)
-            MoneyRow("Total", cents: $draft.totalCents)
+            MoneyRow("Subtotal", cents: $draft.subtotalCents, invalidText: invalidText(for: .subtotal))
+            MoneyRow("Tax", cents: $draft.taxCents, invalidText: invalidText(for: .tax))
+            MoneyRow("Tip", cents: $draft.tipCents, invalidText: invalidText(for: .tip))
+            MoneyRow("Total", cents: $draft.totalCents, invalidText: invalidText(for: .total))
                 .font(.headline)
 
             // One-tap fixes for the validation warnings.
             if issues.contains(where: { if case .itemsDoNotMatchSubtotal = $0 { true } else { false } }) {
                 Button("Set subtotal to items total") { draft.subtotalCents = draft.lineItemsSumCents }
+                    .disabled(!invalidAmounts.isEmpty)
             }
             if issues.contains(where: { if case .totalDoesNotAddUp = $0 { true } else { false } }) {
                 Button("Set total to subtotal + tax + tip") {
                     draft.totalCents = draft.subtotalCents + draft.taxCents + draft.tipCents
                 }
+                .disabled(!invalidAmounts.isEmpty)
             }
         }
+    }
+
+    private func invalidText(for field: AmountField) -> Binding<String?> {
+        Binding(get: { invalidAmounts[field] }, set: { invalidAmounts[field] = $0 })
     }
 
     @ViewBuilder

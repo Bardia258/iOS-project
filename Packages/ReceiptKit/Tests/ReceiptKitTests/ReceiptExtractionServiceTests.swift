@@ -184,4 +184,9 @@ final class ModelOutputConverterTests: XCTestCase {
             XCTAssertEqual($0 as? AIExtractionError, .emptyResult)
         }
     }
+
+    func testOversizedInferredLineTotalThrows() {
+        let amount = output(items: [.init(name: "Item", quantity: Int.max, unitPrice: 12.50, lineTotal: 0)])
+        XCTAssertThrowsError(try converter.draft(from: amount, rawText: "", now: now))
+    }
 }

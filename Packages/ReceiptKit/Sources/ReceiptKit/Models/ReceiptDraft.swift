@@ -74,7 +74,7 @@ public struct ReceiptDraft: Hashable, Sendable {
 
     /// Sum of all line totals, used to check against the subtotal.
     public var lineItemsSumCents: Int64 {
-        lineItems.reduce(0) { $0 + $1.totalCents }
+        Money.sumCents(lineItems.lazy.map(\.totalCents))
     }
 
     /// Builds the record to save. Line item `sortIndex` follows the draft's

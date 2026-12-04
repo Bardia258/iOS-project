@@ -56,6 +56,19 @@ final class ReceiptValidatorTests: XCTestCase {
         XCTAssertEqual(validator.validate(draft(items: [333, 333, 333], subtotal: 1000, total: 1001)), [])
     }
 
+    func testAcceptsIncludedTaxWithPrintedSubtotalBeforeOrAfterTax() {
+        for subtotal in [1_000, 1_200] as [Int64] {
+            let receipt = draft(items: [1_200], subtotal: subtotal, tax: 200, total: 1_200)
+            XCTAssertEqual(validator.validate(receipt), [])
+            XCTAssertEqual(try SplitCalculator(receipt: receipt.makeRecord()).taxCents, 0)
+        }
+    }
+
+    func testOversizedLineAmountsAreRejectedWithoutOverflowing() {
+        let receipt = draft(items: [Int64.max, Int64.max], subtotal: 0, total: 1)
+        XCTAssertEqual(validator.validate(receipt), [.amountOutOfRange])
+    }
+
     func testFlagsItemsNotMatchingSubtotal() {
         let issues = validator.validate(draft(items: [500], subtotal: 750, total: 750))
         XCTAssertEqual(issues, [.itemsDoNotMatchSubtotal(itemsCents: 500, subtotalCents: 750)])

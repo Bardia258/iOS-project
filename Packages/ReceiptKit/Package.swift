@@ -1,7 +1,4 @@
 // swift-tools-version: 6.2
-// ReceiptKit holds Omar's half of the app (scanning, AI extraction, review,
-// receipts, dashboard, budgets). It lives in a local package rather than the
-// Xcode project so it merges cleanly and plugs into the app with one step.
 import PackageDescription
 
 let package = Package(
@@ -11,6 +8,7 @@ let package = Package(
     platforms: [.iOS(.v26)],
     products: [
         .library(name: "ReceiptKit", targets: ["ReceiptKit"]),
+        .library(name: "ReceiptPersistence", targets: ["ReceiptPersistence"]),
     ],
     targets: [
         .target(
@@ -18,9 +16,10 @@ let package = Package(
             // Sample receipts (JSON) used by SwiftUI previews and tests.
             resources: [.process("Resources")]
         ),
+        .target(name: "ReceiptPersistence", dependencies: ["ReceiptKit"]),
         .testTarget(
             name: "ReceiptKitTests",
-            dependencies: ["ReceiptKit"],
+            dependencies: ["ReceiptKit", "ReceiptPersistence"],
             // Sample receipt images for the Vision OCR integration tests.
             resources: [.process("Resources")]
         ),
